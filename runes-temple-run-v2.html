@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Runes of the Lost World</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07110f;color:#fff;font-family:system-ui,Arial}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;padding:14px}
+.pill{display:inline-block;background:#07110fbb;border:1px solid #ffffff30;border-radius:14px;padding:8px 12px;margin:3px;font-weight:700}
+#top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.pill{box-shadow:0 5px 18px #0003;backdrop-filter:blur(8px)}#status{height:auto;min-height:0;white-space:nowrap;align-self:flex-start}
+#message{position:absolute;left:50%;top:45%;transform:translate(-50%,-50%);width:min(90%,420px);text-align:center;background:#07110fe8;border:1px solid #ffffff35;border-radius:20px;padding:22px;pointer-events:auto}
+h1{font-size:clamp(25px,7vw,38px);margin:0 0 8px;color:#f4d58d}
+p{line-height:1.45;color:#d7e2dc}
+button{border:0;border-radius:12px;padding:12px 16px;margin:5px;background:#d5a84f;color:#1b170e;font-size:16px;font-weight:800}
+button.secondary{background:#29443b;color:white}
+#controls{position:absolute;bottom:max(12px,env(safe-area-inset-bottom));left:0;right:0;display:flex;justify-content:center;gap:7px;pointer-events:auto;padding:0 8px}
+#controls button{flex:1;max-width:112px;min-width:0;padding:13px 5px;background:#10251fdd;color:white;border:1px solid #ffffff40;box-shadow:0 5px 16px #0005}
+#cam{position:fixed;right:10px;bottom:82px;width:105px;height:78px;object-fit:cover;transform:scaleX(-1);border-radius:10px;border:1px solid #ffffff55;display:none;opacity:.7}
+small{color:#b8c8bf}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+ <div id="top"><div><span class="pill">DISTANCE <span id="distance">0</span> m</span><span class="pill">RUNES <span id="score">0</span></span></div><span class="pill" id="status">READY</span></div>
+ <div id="message">
+  <h1>RUNES OF THE LOST WORLD</h1>
+  <p>Explore a forgotten jungle temple. Dodge ancient stone traps and collect glowing runes.</p>
+  <p><b>Controls:</b> Lean left/right to change lanes. Raise both hands to jump in-game. Gently crouch to slide. You can also use the buttons below.</p>
+  <button id="start">START ADVENTURE</button>
+  <button class="secondary" id="camera">ENABLE CAMERA</button>
+  <p><small>Camera tracking is optional. You do not need to physically jump. Use small, comfortable movements.</small></p>
+  <p id="error" style="color:#ffb6a9"></p>
+ </div>
+ <div id="controls">
+  <button id="left">◀ LEFT</button><button id="jump">JUMP</button><button id="slide">SLIDE</button><button id="right">RIGHT ▶</button>
+ </div>
+</div>
+<video id="cam" playsinline muted></video>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const host=document.querySelector('#game');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x829b91);scene.fog=new THREE.Fog(0x829b91,30,115);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,150);camera.position.set(0,5.5,14);camera.lookAt(0,1.15,-1);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;host.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xd9edff,0x263323,2.2));
+const sun=new THREE.DirectionalLight(0xffe1ad,2.8);sun.position.set(-5,14,8);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);scene.add(sun);
+const mat=(color,roughness=.85)=>new THREE.MeshStandardMaterial({color,roughness});
+const groundMat=mat(0x263d34),stone=mat(0x858574),darkStone=mat(0x354a40),leaf=mat(0x1c4935),gold=new THREE.MeshStandardMaterial({color:0xffd76a,emissive:0xc77a12,emissiveIntensity:2.1,metalness:.15});
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(18,150),groundMat);floor.rotation.x=-Math.PI/2;floor.position.set(0,-.12,-52);floor.receiveShadow=true;scene.add(floor);
+const path=new THREE.Mesh(new THREE.PlaneGeometry(7.1,150),mat(0x77765e));path.rotation.x=-Math.PI/2;path.position.set(0,-.08,-52);scene.add(path);
+for(let x of [-3.65,3.65]){let edge=new THREE.Mesh(new THREE.BoxGeometry(.22,.18,150),darkStone);edge.position.set(x,0,-52);scene.add(edge)}
+// Distant temple pillars and trees
+for(let z=-8;z>-100;z-=8){
+ for(let side of [-1,1]){
+  let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.18,.28,2.7,7),darkStone);trunk.position.set(side*(5.1+Math.random()),1.2,z-Math.random()*3);trunk.castShadow=true;scene.add(trunk);
+  let crown=new THREE.Mesh(new THREE.ConeGeometry(1.4,3.2,7),leaf);crown.position.set(trunk.position.x,3.3,trunk.position.z);scene.add(crown);
+  if(Math.random()>.25){let p=new THREE.Mesh(new THREE.BoxGeometry(.78,4.5,.9),stone);p.position.set(side*4.65,2.1,z);p.castShadow=true;scene.add(p);let cap=new THREE.Mesh(new THREE.BoxGeometry(1.25,.38,1.3),darkStone);cap.position.set(side*4.65,4.5,z);scene.add(cap)}
+  // Small glowing moss crystals beside the path
+  if(Math.random()>.55){let crystal=new THREE.Mesh(new THREE.OctahedronGeometry(.28),new THREE.MeshStandardMaterial({color:0x54c7a2,emissive:0x147b60,emissiveIntensity:1.1}));crystal.position.set(side*(3.9+Math.random()*.45),.45,z-2);scene.add(crystal)}
+ }
+}
+// Hero, articulated primitive fallback
+const hero=new THREE.Group();scene.add(hero);hero.position.set(0,0,4);
+const body=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.85,5,8),mat(0x315e78));body.position.y=1.35;body.castShadow=true;hero.add(body);
+const head=new THREE.Mesh(new THREE.SphereGeometry(.27,16,12),mat(0xc58e68));head.position.y=2.12;hero.add(head);
+const limbs=[];
+for(let s of [-1,1]){
+ let arm=new THREE.Mesh(new THREE.CapsuleGeometry(.12,.55,4,7),mat(0xc58e68));arm.position.set(s*.48,1.48,0);arm.rotation.z=s*.25;hero.add(arm);limbs.push(arm);
+ let leg=new THREE.Mesh(new THREE.CapsuleGeometry(.15,.65,4,7),mat(0x29343c));leg.position.set(s*.2,.48,0);hero.add(leg);limbs.push(leg);
+}
+const lanes=[-1.85,0,1.85];let lane=1,run=false,over=false,score=0,distance=0,speed=17,clock=new THREE.Clock();
+let objects=[];let spawnTimer=0;let jumpUntil=0,slideUntil=0;
+function makeObstacle(){
+ let laneIndex=Math.floor(Math.random()*3),isRune=Math.random()>.43;
+ let mesh;
+ if(isRune){mesh=new THREE.Mesh(new THREE.OctahedronGeometry(.42),gold);mesh.position.y=1.15;mesh.userData.kind='rune'}
+ else {mesh=new THREE.Mesh(new THREE.BoxGeometry(1.15,1.2,.85),stone);mesh.position.y=.65;mesh.userData.kind='block';mesh.castShadow=true}
+ mesh.position.x=lanes[laneIndex];mesh.position.z=-75;mesh.userData.lane=laneIndex;scene.add(mesh);objects.push(mesh);
+}
+function moveLane(n){if(!run||over)return;lane=Math.max(0,Math.min(2,lane+n))}
+function jump(){if(run&&!over)jumpUntil=performance.now()+650}
+function slide(){if(run&&!over)slideUntil=performance.now()+700}
+document.querySelector('#left').onclick=()=>moveLane(-1);document.querySelector('#right').onclick=()=>moveLane(1);document.querySelector('#jump').onclick=jump;document.querySelector('#slide').onclick=slide;
+function endGame(){run=false;over=true;document.querySelector('#status').textContent='GAME OVER';document.querySelector('#message').style.display='block';document.querySelector('#message').innerHTML=`<h1>ADVENTURE ENDED</h1><p>You travelled ${Math.floor(distance)} metres and collected ${score} runes.</p><button id="restart">PLAY AGAIN</button><button class="secondary" id="againCamera">CAMERA</button>`;document.querySelector('#restart').onclick=startGame;document.querySelector('#againCamera').onclick=enableCamera}
+function startGame(){objects.forEach(o=>scene.remove(o));objects=[];lane=1;score=0;distance=0;speed=17;spawnTimer=0;over=false;run=true;document.querySelector('#score').textContent='0';document.querySelector('#distance').textContent='0';document.querySelector('#status').textContent='RUNNING';document.querySelector('#message').style.display='none';clock.getDelta()}
+document.querySelector('#start').onclick=startGame;
+function animate(){
+ requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04),now=performance.now();
+ if(run){
+  distance+=speed*dt/4;speed=Math.min(27,17+distance*.012);spawnTimer-=dt;if(spawnTimer<=0){makeObstacle();spawnTimer=Math.max(.52,1.15-distance/500)}
+  hero.position.x=THREE.MathUtils.damp(hero.position.x,lanes[lane],9,dt);
+  let jumping=now<jumpUntil,sliding=now<slideUntil;hero.position.y=THREE.MathUtils.damp(hero.position.y,jumping?1.25:0,12,dt);hero.scale.y=THREE.MathUtils.damp(hero.scale.y,sliding?.58:1,12,dt);
+  limbs[0].rotation.x=Math.sin(now*.012)*.65;limbs[1].rotation.x=-Math.sin(now*.012)*.65;limbs[2].rotation.x=-Math.sin(now*.012)*.8;limbs[3].rotation.x=Math.sin(now*.012)*.8;
+  for(let i=objects.length-1;i>=0;i--){let o=objects[i];o.position.z+=speed*dt;if(o.userData.kind==='rune')o.rotation.y+=dt*2;
+   if(o.position.z>3.6&&o.position.z<4.5&&o.userData.lane===lane){
+    if(o.userData.kind==='rune'){score++;document.querySelector('#score').textContent=score;scene.remove(o);objects.splice(i,1);continue}
+    let safeJump=now<jumpUntil,safeSlide=now<slideUntil;if(!safeJump&&!safeSlide){endGame();break}
+   }
+   if(o.position.z>12){scene.remove(o);objects.splice(i,1)}
+  }
+  document.querySelector('#distance').textContent=Math.floor(distance);
+ }
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+let poseLandmarker=null,cam=document.querySelector('#cam'),cameraOn=false,lastLaneMove=0,lastJump=0,lastSlide=0;
+async function enableCamera(){
+ const err=document.querySelector('#error');err.textContent='Requesting camera permission…';
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:640,height:480},audio:false});cam.srcObject=stream;await cam.play();cam.style.display='block';
+  const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
+  const files=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+  poseLandmarker=await vision.PoseLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:1});
+  cameraOn=true;err.textContent='Camera ready! Stand where the camera can see your upper body.';document.querySelector('#status').textContent='CAMERA ON';trackPose();
+ }catch(e){err.textContent='Camera setup failed: '+e.message+'. Open this page from a secure HTTPS or localhost preview and allow camera access.'}
+}
+document.querySelector('#camera').onclick=enableCamera;
+function trackPose(){
+ if(!cameraOn||!poseLandmarker)return;
+ if(cam.readyState>=2){
+  const result=poseLandmarker.detectForVideo(cam,performance.now());
+  if(result.landmarks&&result.landmarks.length){
+   const p=result.landmarks[0],nose=p[0],ls=p[11],rs=p[12],lh=p[23],rh=p[24];
+   if(ls&&rs&&nose&&lh&&rh){
+    const mid=(ls.x+rs.x)/2,now=performance.now();
+    if(now-lastLaneMove>850){if(mid<.39){moveLane(-1);lastLaneMove=now}else if(mid>.61){moveLane(1);lastLaneMove=now}}
+    if(ls.y<nose.y-.12&&rs.y<nose.y-.12&&now-lastJump>1200){jump();lastJump=now}
+    if((lh.y<.52&&rh.y<.52)&&now-lastSlide>1300){slide();lastSlide=now}
+   }
+  }
+ }
+ requestAnimationFrame(trackPose);
+}
+</script>
+</body>
+</html>
